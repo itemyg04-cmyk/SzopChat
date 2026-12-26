@@ -3420,7 +3420,7 @@ function gKnowBlock(c, ch, opts={}){
 
 const gcfg=ch=>({auto:true,max:3,mode:'ensemble',rels:'',talk:{},...((ch&&ch.group)||{})});
 const GTALK={quiet:25,normal:50,chatty:80};
-const gName=(ch,m)=>m.role==='user'?cfg.user:(C(m.cid||ch.cid)||{name:'Narrator'}).name;
+const gName=(ch,m)=>m.role==='user'?cfg.user:(isGroup(ch)&&(m.ensemble||!m.cid))?'Scene':(C(m.cid||ch.cid)||{name:'Narrator'}).name;
 const gMention=(text,c)=>{
   const full=String(c.name||''),names=[full,...full.split(/\s+/)].filter(n=>n&&n.length>=3);
   const t=String(text||'').split('━━')[0]; // ไม่นับชื่อในแผงความประทับใจ
@@ -3724,7 +3724,7 @@ function startGroup(c,sc,pk,castIds,opts){
   } else if(!single){
     cast.forEach(x=>{if(x.greeting)msgs.push({role:'assistant',content:mac(x.greeting,x),cid:x.id})});
   } else {
-    const greets = cast.map(x=>x.greeting&&mac(x.greeting,x)).filter(Boolean);
+    const greets = cast.map(x=>x.greeting&&((cast.length>1?x.name+': ':'')+mac(x.greeting,x))).filter(Boolean);
     if(greets.length===1) msgs.push({role:'assistant',content:greets[0],cid:cast[0].id});
     else if(greets.length>1) msgs.push({role:'assistant',content:greets.join('\n\n'),ensemble:true});
   }
