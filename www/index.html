@@ -3427,6 +3427,15 @@ const gMention=(text,c)=>{
   // ภาษาไทยไม่เว้นวรรคระหว่างคำ จึงหาชื่อแบบเป็นส่วนของข้อความ
   return names.some(n=>/[\u0E00-\u0E7F]/.test(n)?t.includes(n):new RegExp('(?<![\\p{L}\\p{N}_])'+rxEsc(n)+'(?![\\p{L}\\p{N}_])','iu').test(t));
 };
+// ผู้ใช้เรียกใคร: "ทุกคน" = ทั้งฉาก, เรียกชื่อ = คนที่ถูกเรียก เรียงตามลำดับที่เอ่ยถึง
+function gCalled(ch){
+  const last=ch.msgs.filter(m=>m.content).at(-1);if(!last||last.role!=='user')return[];
+  const t=String(last.content),low=t.toLowerCase(),cast=castChars(ch);
+  const at=c=>{const full=String(c.name||''),i=[full,...full.split(/\s+/)].filter(n=>n.length>=3).map(n=>low.indexOf(n.toLowerCase())).filter(i=>i>=0);return i.length?Math.min(...i):Infinity};
+  const named=cast.filter(c=>gMention(t,c)).sort((a,b)=>at(a)-at(b));
+  if(/ทุกคน|พวกเธอ|พวกคุณ|พวกแก|everyone|everybody|you all/i.test(t))return[...named,...cast.filter(c=>!named.includes(c))];
+  return named;
+}
 // who speaks next? returns {c, s} or null. Uses only lines that already have text.
 function gPick(ch){
   const cast=castChars(ch),G=gcfg(ch),M=ch.msgs.filter(m=>m.content);
@@ -3667,14 +3676,15 @@ async function runGroup(ch,forced){
   const G=gcfg(ch);let n=0;ctrl=new AbortController();setBusy(true);
   try{
     // Ensemble: one reaction pass + one scene (unless a specific speaker is forced)
-    if(!forced && G.mode==='ensemble'){
+    const called=forced?[]:gCalled(ch);
+    if(!forced && !called.length && G.mode==='ensemble'){
       const a={role:'assistant',content:'',ensemble:true};ch.msgs.push(a);render();
       await genEnsembleTurn(ch,a);
       if(!a.content&&!a.error) ch.msgs.pop();
       return;
     }
-    let plan=null,order=null;
-    if(rzMode(ch)==='plan'&&(forced||cfg.rzDirect!==false)){
+    let plan=null,order=called.length?called:null,i=0;
+    if(!order&&rzMode(ch)==='plan'&&(forced||cfg.rzDirect!==false)){
       rzNow='The director is planning the scene…';render();
       const only=forced?C(forced):null;
       plan=await rzPlanGroup(ch,only,ctrl.signal);rzNow='';
@@ -3686,7 +3696,7 @@ async function runGroup(ch,forced){
     }
     for(;;){
       let c=forced?C(forced):null,pb='';
-      if(order){if(n>=order.length)break;c=order[n];pb=rzBlock(plan,c,n===0)}
+      if(order){if(i>=order.length)break;c=order[i++];if(plan)pb=rzBlock(plan,c,n===0)}
       else if(!c){
         const p=gPick(ch);if(!p)break;
         if(n>0&&(n>=G.max||!gContinue(ch,p)))break;
@@ -3694,7 +3704,8 @@ async function runGroup(ch,forced){
       }
       const a={role:'assistant',content:'',cid:c.id};ch.msgs.push(a);render();
       await genTurn(ch,c,a,{planBlock:pb});
-      if(a.error||!a.content||ctrl.signal.aborted){if(!a.content&&!a.error)ch.msgs.pop();break}
+      if(a.error||ctrl.signal.aborted){if(!a.content&&!a.error)ch.msgs.pop();break}
+      if(!a.content){ch.msgs.pop();if(order&&i<order.length)continue;break} // คนนี้ตอบว่าง ข้ามไปคนถัดไป
       n++;save();
       if(forced||(!order&&!G.auto))break;
     }
